@@ -12,6 +12,7 @@ Each record includes: handle, name, country, rating, maxRating, organization.
 import json
 import logging
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
@@ -32,6 +33,8 @@ class CodeforcesScraper(BaseScraper):
     DELAY = 2.0  # CF API rate limits
 
     def scrape(self) -> list[dict]:
+        scraped_at = datetime.now(timezone.utc).isoformat()
+        source_url = f"{API_URL}?activeOnly=false&lang=en"
         logger.info("Fetching Codeforces rated user list (all-time)...")
         try:
             resp = self.get(API_URL, params={"activeOnly": "false", "lang": "en"})
@@ -53,22 +56,29 @@ class CodeforcesScraper(BaseScraper):
             given = user.get("firstName", "") or ""
             family = user.get("lastName", "") or ""
             name = f"{given} {family}".strip() or user["handle"]
+            cf_profile = f"https://codeforces.com/profile/{user['handle']}"
 
             results.append({
                 "name": name,
                 "country": user.get("country", ""),
                 "contest": "Codeforces Rating",
                 "contest_slug": "codeforces",
-                "year": 2025,  # Current signal; recency handled by scorer
+                "year": 2025,
                 "medal": "Gold" if user.get("rank") == "legendary grandmaster" else "Silver",
                 "rank": user.get("rating"),
-                "profile_url": f"https://codeforces.com/profile/{user['handle']}",
+                "profile_url": cf_profile,
                 "source": "Codeforces",
+                "source_url": source_url,
+                "scraped_at": scraped_at,
                 "handle": user["handle"],
                 "rating": user.get("rating"),
                 "max_rating": user.get("maxRating"),
                 "cf_rank": user.get("rank"),
                 "organization": user.get("organization", ""),
+                "city": user.get("city", ""),
+                "external_profiles": [
+                    {"platform": "Codeforces", "handle": user["handle"], "url": cf_profile, "label": f"{user['handle']} at Codeforces"}
+                ],
             })
 
         return results

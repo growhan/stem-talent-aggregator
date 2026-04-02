@@ -8,6 +8,7 @@ going back to 1989. Used as a supplement/backup to CPHOF's IOI data.
 import json
 import logging
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -26,6 +27,7 @@ class IOIScraper(BaseScraper):
 
     def _parse_year(self, year: int) -> list[dict]:
         url = f"{BASE_URL}/{year}"
+        scraped_at = datetime.now(timezone.utc).isoformat()
         try:
             resp = self.get(url)
         except Exception as e:
@@ -82,8 +84,13 @@ class IOIScraper(BaseScraper):
                 "year": year,
                 "medal": medal,
                 "rank": rank_num,
-                "profile_url": profile_url,
+                "profile_url": f"https://stats.ioinformatics.org{profile_url}" if profile_url.startswith("/") else profile_url,
                 "source": "IOI",
+                "source_url": url,
+                "scraped_at": scraped_at,
+                "external_profiles": [
+                    {"platform": "IOI", "handle": name, "url": f"https://stats.ioinformatics.org{profile_url}" if profile_url.startswith("/") else profile_url, "label": f"{name} at IOI"}
+                ] if profile_url else [],
             })
 
         return results

@@ -1,6 +1,12 @@
 """
 Merger — load all raw scraped data, deduplicate, score, and write output.
 
+Output files (all in data/output/):
+  talent_ranked.csv    — one row per person, all PII + score + medal summary
+  competitions.csv     — one row per competition appearance (person_id FK)
+  external_profiles.csv — one row per platform link (person_id FK)
+  sources.csv          — one row per source URL used (person_id FK)
+
 Run directly:
     python -m aggregator.merger
 """
@@ -33,7 +39,6 @@ SOURCES = [
 
 
 def load_raw() -> list[dict]:
-    """Load all available raw JSON files from data/raw/."""
     all_records: list[dict] = []
     for source in SOURCES:
         path = RAW_DIR / f"{source}.json"
@@ -47,28 +52,101 @@ def load_raw() -> list[dict]:
     return all_records
 
 
-def to_dataframe(ranked: list[dict]) -> pd.DataFrame:
-    """Flatten ranked persons into a DataFrame for CSV export."""
+def build_talent_df(ranked: list[dict]) -> pd.DataFrame:
+    """Main table — one row per person."""
     rows = []
     for p in ranked:
+        # Flatten external profiles into per-platform handle columns
+        ep_by_platform: dict[str, str] = {}
+        for ep in p.get("external_profiles", []):
+            plat = ep.get("platform", "Unknown").lower().replace(" ", "_")
+            ep_by_platform[f"{plat}_handle"] = ep.get("handle", "")
+            ep_by_platform[f"{plat}_url"] = ep.get("url", "")
+
         rows.append({
-            "rank": p["rank"],
+            # Identity
+            "person_id": p["id"],
             "name": p["name"],
             "country": p["country"],
+            "country_code": p.get("country_code", ""),
+            "city": p.get("city", ""),
+            "organization": p.get("organization", ""),   # university / employer if known
+            # Scoring
+            "rank": p["rank"],
             "score": p["score"],
             "gold_count": p["gold_count"],
             "silver_count": p["silver_count"],
             "bronze_count": p["bronze_count"],
             "hm_count": p["hm_count"],
             "total_appearances": p["total_appearances"],
-            "sources": ", ".join(p.get("sources", [])),
-            "codeforces_handle": p.get("codeforces_handle") or "",
-            "codeforces_rating": p.get("codeforces_rating") or "",
-            "cf_rank": p.get("cf_rank") or "",
-            "organization": p.get("organization") or "",
             "multi_discipline_bonus": p.get("multi_discipline_bonus", False),
             "consecutive_bonus": p.get("consecutive_bonus", False),
+            # Platform handles / PII
+            "codeforces_handle": p.get("codeforces_handle", ""),
+            "codeforces_rating": p.get("codeforces_rating", ""),
+            "codeforces_max_rating": p.get("max_rating", ""),
+            "cf_rank": p.get("cf_rank", ""),
+            "prize_money_usd": p.get("prize_money", ""),
+            # Flattened external platform handles
+            **ep_by_platform,
+            # Provenance summary
+            "sources": " | ".join(p.get("sources", [])),
+            "source_urls": " | ".join(p.get("source_urls", [])),
+            "num_source_urls": len(p.get("source_urls", [])),
         })
+    return pd.DataFrame(rows)
+
+
+def build_competitions_df(ranked: list[dict]) -> pd.DataFrame:
+    """One row per competition appearance, with person_id FK."""
+    rows = []
+    for p in ranked:
+        for comp in p.get("competitions", []):
+            rows.append({
+                "person_id": p["id"],
+                "name": p["name"],
+                "country": p["country"],
+                "source": comp.get("source", ""),
+                "contest": comp.get("contest", ""),
+                "contest_slug": comp.get("contest_slug", ""),
+                "year": comp.get("year"),
+                "medal": comp.get("medal", ""),
+                "rank": comp.get("rank"),
+                "profile_url": comp.get("profile_url", ""),
+                "source_url": comp.get("source_url", ""),
+                "scraped_at": comp.get("scraped_at", ""),
+            })
+    return pd.DataFrame(rows)
+
+
+def build_external_profiles_df(ranked: list[dict]) -> pd.DataFrame:
+    """One row per external platform link, with person_id FK."""
+    rows = []
+    for p in ranked:
+        for ep in p.get("external_profiles", []):
+            rows.append({
+                "person_id": p["id"],
+                "name": p["name"],
+                "country": p["country"],
+                "platform": ep.get("platform", ""),
+                "handle": ep.get("handle", ""),
+                "url": ep.get("url", ""),
+                "label": ep.get("label", ""),
+            })
+    return pd.DataFrame(rows)
+
+
+def build_sources_df(ranked: list[dict]) -> pd.DataFrame:
+    """One row per scraped source URL that contributed to a person's record."""
+    rows = []
+    for p in ranked:
+        for url in p.get("source_urls", []):
+            rows.append({
+                "person_id": p["id"],
+                "name": p["name"],
+                "country": p["country"],
+                "source_url": url,
+            })
     return pd.DataFrame(rows)
 
 
@@ -84,20 +162,48 @@ def run():
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    # JSON output — full detail with competitions list
+    # --- Full JSON (all detail) ---
     json_path = OUT_DIR / "talent_ranked.json"
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(ranked, f, indent=2, ensure_ascii=False)
-    logger.info("Wrote %s", json_path)
+    logger.info("Wrote %s (%d persons)", json_path, len(ranked))
 
-    # CSV output — flattened
-    csv_path = OUT_DIR / "talent_ranked.csv"
-    df = to_dataframe(ranked)
-    df.to_csv(csv_path, index=False)
-    logger.info("Wrote %s", csv_path)
+    # --- Main CSV: one row per person ---
+    talent_df = build_talent_df(ranked)
+    talent_path = OUT_DIR / "talent_ranked.csv"
+    talent_df.to_csv(talent_path, index=False)
+    logger.info("Wrote %s (%d rows)", talent_path, len(talent_df))
 
-    print(f"\nTop 20 by prestige score:")
-    print(df.head(20).to_string(index=False))
+    # --- Competitions CSV: one row per appearance ---
+    comp_df = build_competitions_df(ranked)
+    comp_path = OUT_DIR / "competitions.csv"
+    comp_df.to_csv(comp_path, index=False)
+    logger.info("Wrote %s (%d rows)", comp_path, len(comp_df))
+
+    # --- External profiles CSV ---
+    ep_df = build_external_profiles_df(ranked)
+    ep_path = OUT_DIR / "external_profiles.csv"
+    ep_df.to_csv(ep_path, index=False)
+    logger.info("Wrote %s (%d rows)", ep_path, len(ep_df))
+
+    # --- Sources CSV: provenance ---
+    src_df = build_sources_df(ranked)
+    src_path = OUT_DIR / "sources.csv"
+    src_df.to_csv(src_path, index=False)
+    logger.info("Wrote %s (%d rows)", src_path, len(src_df))
+
+    # --- Summary ---
+    print(f"\n{'='*60}")
+    print(f"Output written to {OUT_DIR}/")
+    print(f"  talent_ranked.csv      {len(talent_df):>6} persons")
+    print(f"  competitions.csv       {len(comp_df):>6} appearances")
+    print(f"  external_profiles.csv  {len(ep_df):>6} platform links")
+    print(f"  sources.csv            {len(src_df):>6} source URLs")
+    print(f"{'='*60}")
+    print("\nTop 20 by prestige score:")
+    cols = ["rank", "name", "country", "score", "gold_count", "silver_count", "bronze_count", "sources"]
+    available = [c for c in cols if c in talent_df.columns]
+    print(talent_df[available].head(20).to_string(index=False))
 
 
 if __name__ == "__main__":

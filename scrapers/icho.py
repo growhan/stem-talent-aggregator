@@ -15,6 +15,7 @@ Strategy:
 import json
 import logging
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -59,9 +60,10 @@ class IChOScraper(BaseScraper):
         return unique
 
     def _parse_country_year(self, country: str, year: int) -> list[dict]:
-        url = f"{BASE_URL}/results/country_info.php"
+        page_url = f"{BASE_URL}/results/country_info.php?country={country}&year={year}"
+        scraped_at = datetime.now(timezone.utc).isoformat()
         try:
-            resp = self.get(url, params={"country": country, "year": year})
+            resp = self.get(f"{BASE_URL}/results/country_info.php", params={"country": country, "year": year})
         except Exception as e:
             logger.warning("IChO %s %d failed: %s", country, year, e)
             return []
@@ -119,8 +121,11 @@ class IChOScraper(BaseScraper):
                 "year": year,
                 "medal": medal,
                 "rank": None,
-                "profile_url": "",
+                "profile_url": page_url,
                 "source": "IChO",
+                "source_url": page_url,
+                "scraped_at": scraped_at,
+                "external_profiles": [],
             })
 
         return results

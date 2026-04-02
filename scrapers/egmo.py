@@ -16,6 +16,7 @@ EGMO edition numbers map to years: EGMO10=2021, EGMO11=2022, ..., EGMO14=2025
 import json
 import logging
 import io
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -37,6 +38,7 @@ class EGMOScraper(BaseScraper):
     SOURCE = "EGMO"
 
     def scrape(self) -> list[dict]:
+        scraped_at = datetime.now(timezone.utc).isoformat()
         logger.info("Downloading EGMO CSV from %s", CSV_URL)
         resp = self.get(CSV_URL)
         # CSV has a BOM; decode carefully
@@ -78,6 +80,11 @@ class EGMOScraper(BaseScraper):
             except (ValueError, TypeError):
                 rank = None
 
+            person_url = str(row.get("Annual URL", "") or "")
+            # Build EGMO person profile URL from Person Number
+            person_num = row.get("Person Number")
+            egmo_profile = f"https://www.egmo.org/people/person{int(person_num)}/" if pd.notna(person_num) else ""
+
             results.append({
                 "name": name,
                 "country": country,
@@ -86,8 +93,16 @@ class EGMOScraper(BaseScraper):
                 "year": year,
                 "medal": medal,
                 "rank": rank,
-                "profile_url": str(row.get("Annual URL", "") or ""),
+                "profile_url": egmo_profile or person_url,
                 "source": "EGMO",
+                "source_url": CSV_URL,
+                "scraped_at": scraped_at,
+                "external_profiles": [
+                    {"platform": "EGMO", "handle": name, "url": egmo_profile, "label": f"{name} at EGMO"}
+                ] if egmo_profile else [],
+                # Extra PII from CSV
+                "age_at_competition": int(row["Contestant Age"]) if pd.notna(row.get("Contestant Age")) else None,
+                "country_code": str(row.get("Country Code", "") or ""),
             })
 
         logger.info("EGMO: %d contestant records (2021-2025)", len(results))

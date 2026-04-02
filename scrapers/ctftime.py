@@ -11,6 +11,7 @@ Strategy:
 
 import json
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 
 from tqdm import tqdm
@@ -72,13 +73,15 @@ class CTFtimeScraper(BaseScraper):
                     "points": entry["points"],
                 }
 
+        scraped_at = datetime.now(timezone.utc).isoformat()
         results = []
         for team_id, team_info in tqdm(team_best.items(), desc="CTFtime teams"):
             members = self._get_team_members(team_id)
             year = team_info["best_year"]
             points = team_info["best_points"]
+            team_url = f"https://ctftime.org/team/{team_id}"
+            source_url = TOP_URL.format(year=year)
 
-            # Medal assignment based on team rank (approximate from points tier)
             medal = "Gold" if points >= 500 else ("Silver" if points >= 100 else "Bronze")
 
             if members:
@@ -86,22 +89,26 @@ class CTFtimeScraper(BaseScraper):
                     if not member_handle:
                         continue
                     results.append({
-                        "name": member_handle,  # CTF members identified by handle
-                        "country": "",  # Team-level, not individual
+                        "name": member_handle,
+                        "country": "",
                         "contest": f"CTFtime {year}",
                         "contest_slug": "ctftime",
                         "year": year,
                         "medal": medal,
                         "rank": None,
-                        "profile_url": f"https://ctftime.org/team/{team_id}",
+                        "profile_url": team_url,
                         "source": "CTFtime",
+                        "source_url": source_url,
+                        "scraped_at": scraped_at,
                         "team_name": team_info["team_name"],
                         "team_id": team_id,
                         "team_points": points,
                         "is_handle": True,
+                        "external_profiles": [
+                            {"platform": "CTFtime", "handle": member_handle, "url": team_url, "label": f"{member_handle} ({team_info['team_name']}) at CTFtime"}
+                        ],
                     })
             else:
-                # No member data — record the team as a unit
                 results.append({
                     "name": team_info["team_name"],
                     "country": "",
@@ -110,12 +117,17 @@ class CTFtimeScraper(BaseScraper):
                     "year": year,
                     "medal": medal,
                     "rank": None,
-                    "profile_url": f"https://ctftime.org/team/{team_id}",
+                    "profile_url": team_url,
                     "source": "CTFtime",
+                    "source_url": source_url,
+                    "scraped_at": scraped_at,
                     "team_name": team_info["team_name"],
                     "team_id": team_id,
                     "team_points": points,
                     "is_handle": False,
+                    "external_profiles": [
+                        {"platform": "CTFtime", "handle": team_info["team_name"], "url": team_url, "label": f"{team_info['team_name']} at CTFtime"}
+                    ],
                 })
 
         logger.info("CTFtime total: %d records", len(results))

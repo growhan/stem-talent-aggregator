@@ -11,6 +11,7 @@ Strategy:
 import json
 import logging
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -37,6 +38,7 @@ class IMOScraper(BaseScraper):
     def _parse_official(self, year: int) -> list[dict]:
         """Try imo-official.org individual results page."""
         url = OFFICIAL_URL.format(year=year)
+        scraped_at = datetime.now(timezone.utc).isoformat()
         try:
             resp = self.get(url)
         except Exception as e:
@@ -54,7 +56,6 @@ class IMOScraper(BaseScraper):
             name = cells[1].get_text(strip=True) if len(cells) > 1 else ""
             country = cells[2].get_text(strip=True) if len(cells) > 2 else ""
 
-            # Medal is typically in last or second-to-last column
             award_text = cells[-1].get_text(strip=True)
             medal = None
             for key in ("Gold", "Silver", "Bronze", "Honourable"):
@@ -81,6 +82,9 @@ class IMOScraper(BaseScraper):
                 "rank": rank_num,
                 "profile_url": "",
                 "source": "IMO",
+                "source_url": url,
+                "scraped_at": scraped_at,
+                "external_profiles": [],
             })
 
         return results
@@ -88,6 +92,7 @@ class IMOScraper(BaseScraper):
     def _parse_cphof_fallback(self, year: int) -> list[dict]:
         """Fallback: scrape CPHOF's IMO standings page."""
         url = CPHOF_FALLBACK_URL.format(year=year)
+        scraped_at = datetime.now(timezone.utc).isoformat()
         try:
             resp = self.get(url)
         except Exception as e:
@@ -126,19 +131,17 @@ class IMOScraper(BaseScraper):
                 except ValueError:
                     pass
 
-            country_cell = cells[1]
-            country_link = country_cell.select_one("a[href^='/country/']")
+            country_link = cells[1].select_one("a[href^='/country/']")
             country = country_link.get_text(strip=True) if country_link else ""
 
-            name_cell = cells[2]
-            name_link = name_cell.select_one("a[href^='/profile/']")
+            name_link = cells[2].select_one("a[href^='/profile/']")
             if not name_link:
                 continue
             name = name_link.get_text(strip=True)
             profile_href = name_link.get("href", "")
-
             if not name:
                 continue
+            profile_url = f"https://cphof.org{profile_href}" if profile_href.startswith("/") else profile_href
 
             results.append({
                 "name": name,
@@ -148,8 +151,11 @@ class IMOScraper(BaseScraper):
                 "year": year,
                 "medal": medal,
                 "rank": rank_num,
-                "profile_url": f"https://cphof.org{profile_href}" if profile_href.startswith("/") else profile_href,
+                "profile_url": profile_url,
                 "source": "IMO",
+                "source_url": url,
+                "scraped_at": scraped_at,
+                "external_profiles": [],
             })
 
         return results

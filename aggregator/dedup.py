@@ -129,30 +129,50 @@ def deduplicate(records: list[dict]) -> list[dict]:
                 "id": cid,
                 "name": record.get("name", ""),
                 "country": record.get("country", ""),
+                "country_code": record.get("country_code", ""),
                 "sources": set(),
+                "source_urls": set(),
                 "competitions": [],
+                "external_profiles": [],
+                "external_profile_urls": set(),
                 "codeforces_handle": record.get("handle"),
                 "codeforces_rating": record.get("rating"),
+                "max_rating": record.get("max_rating"),
                 "cf_rank": record.get("cf_rank"),
                 "organization": record.get("organization"),
+                "city": record.get("city"),
+                "prize_money": record.get("prize_money"),
             }
         else:
-            # Update name to longest/most complete version
+            # Use longest/most complete name
             existing_name = persons[cid]["name"]
             new_name = record.get("name", "")
             if len(new_name) > len(existing_name):
                 persons[cid]["name"] = new_name
 
-            # Fill in missing fields
-            if not persons[cid]["country"] and record.get("country"):
-                persons[cid]["country"] = record["country"]
+            # Fill missing PII fields
+            for field in ("country", "country_code", "organization", "city", "prize_money"):
+                if not persons[cid].get(field) and record.get(field):
+                    persons[cid][field] = record[field]
+
             if not persons[cid]["codeforces_handle"] and record.get("handle"):
                 persons[cid]["codeforces_handle"] = record["handle"]
                 persons[cid]["codeforces_rating"] = record.get("rating")
+                persons[cid]["max_rating"] = record.get("max_rating")
                 persons[cid]["cf_rank"] = record.get("cf_rank")
 
+        # Accumulate provenance
         source_tag = f"{record.get('source', '?')}/{record.get('contest_slug', '?')}"
         persons[cid]["sources"].add(source_tag)
+        if record.get("source_url"):
+            persons[cid]["source_urls"].add(record["source_url"])
+
+        # Accumulate external profiles (deduplicated by URL)
+        for ep in record.get("external_profiles", []):
+            ep_url = ep.get("url", "")
+            if ep_url and ep_url not in persons[cid]["external_profile_urls"]:
+                persons[cid]["external_profiles"].append(ep)
+                persons[cid]["external_profile_urls"].add(ep_url)
 
         appearance = {
             "source": record.get("source", ""),
@@ -162,15 +182,18 @@ def deduplicate(records: list[dict]) -> list[dict]:
             "medal": record.get("medal"),
             "rank": record.get("rank"),
             "profile_url": record.get("profile_url", ""),
+            "source_url": record.get("source_url", ""),
+            "scraped_at": record.get("scraped_at", ""),
         }
-        # Avoid exact duplicate appearances
         if appearance not in persons[cid]["competitions"]:
             persons[cid]["competitions"].append(appearance)
 
-    # Convert sets to sorted lists
+    # Convert sets to sorted lists; drop internal dedup helper set
     result = []
     for p in persons.values():
         p["sources"] = sorted(p["sources"])
+        p["source_urls"] = sorted(p["source_urls"])
+        del p["external_profile_urls"]   # internal dedup helper, not needed in output
         result.append(p)
 
     logger.info("Dedup: %d raw records → %d unique persons", len(records), len(result))

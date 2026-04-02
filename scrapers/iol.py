@@ -13,6 +13,7 @@ Strategy:
 import json
 import logging
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -33,6 +34,7 @@ class IOLScraper(BaseScraper):
 
     def _parse_year(self, year: int) -> list[dict]:
         url = YEAR_URL.format(year=year)
+        scraped_at = datetime.now(timezone.utc).isoformat()
         try:
             resp = self.get(url)
         except Exception as e:
@@ -91,14 +93,18 @@ class IOLScraper(BaseScraper):
                 "year": year,
                 "medal": medal,
                 "rank": rank_num,
-                "profile_url": "",
+                "profile_url": url,
                 "source": "IOL",
+                "source_url": url,
+                "scraped_at": scraped_at,
+                "external_profiles": [],
             })
 
         return results
 
     def _parse_hof(self) -> list[dict]:
         """Hall of fame page — multi-year medalists only."""
+        scraped_at = datetime.now(timezone.utc).isoformat()
         try:
             resp = self.get(HOF_URL)
         except Exception as e:
@@ -113,26 +119,26 @@ class IOLScraper(BaseScraper):
             if len(cells) < 2:
                 continue
 
-            name_cell = cells[0]
-            name = name_cell.get_text(strip=True)
+            name = cells[0].get_text(strip=True)
             if not name or name.lower() in ("name", "contestant"):
                 continue
 
             country = cells[1].get_text(strip=True) if len(cells) > 1 else ""
             medals_text = " ".join(c.get_text(strip=True) for c in cells[2:])
 
-            # Hall of fame entry represents career achievement, not per-year
-            # We record it as a special "career" entry
             results.append({
                 "name": name,
                 "country": country,
                 "contest": "IOL Hall of Fame",
                 "contest_slug": "iol_hof",
                 "year": None,
-                "medal": "Gold",  # HoF members are always multi-medal
+                "medal": "Gold",
                 "rank": None,
-                "profile_url": "",
+                "profile_url": HOF_URL,
                 "source": "IOL",
+                "source_url": HOF_URL,
+                "scraped_at": scraped_at,
+                "external_profiles": [],
                 "hof_details": medals_text,
             })
 

@@ -11,6 +11,7 @@ Strategy:
 import json
 import logging
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -44,6 +45,7 @@ class IPhOScraper(BaseScraper):
         return countries
 
     def _parse_country(self, country_name: str, url: str) -> list[dict]:
+        scraped_at = datetime.now(timezone.utc).isoformat()
         try:
             resp = self.get(url)
         except Exception as e:
@@ -116,8 +118,11 @@ class IPhOScraper(BaseScraper):
                 "year": year_num,
                 "medal": medal,
                 "rank": None,
-                "profile_url": "",
+                "profile_url": url,
                 "source": "IPhO",
+                "source_url": url,
+                "scraped_at": scraped_at,
+                "external_profiles": [],
             })
 
         return results
